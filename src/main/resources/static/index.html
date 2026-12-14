@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Seat Booking</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#eef2f7;color:#1e293b}
+header{background:#1d4ed8;color:#fff;padding:20px;text-align:center}header h1{margin:0;font-size:1.5rem}
+main{max-width:420px;margin:20px auto;padding:20px;background:#fff;border-radius:14px;box-shadow:0 6px 20px #0001}
+select,input{width:100%;padding:11px;margin:6px 0;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
+#seats{display:grid;grid-template-columns:repeat(2,1fr) 24px repeat(2,1fr);gap:8px;margin:16px 0}
+button{padding:11px 0;border:0;border-radius:8px;font:inherit;cursor:pointer;background:#dcfce7}
+.booked{background:#fecaca}.sel{background:#1d4ed8;color:#fff}
+#book{width:100%;background:#1d4ed8;color:#fff}#book:disabled{opacity:.5}
+#msg{text-align:center;min-height:1.4em}small{color:#64748b}
+</style></head><body>
+<header><h1>Smart Seat Booking</h1></header>
+<main>
+<select id="trip" aria-label="Route"><option value="1">Route 1: Bus Stand - College</option><option value="2">Route 2: Railway Station - Market</option><option value="3">Route 3: City - Village</option></select>
+<p>Logged in as <b id="who"></b> · <a href="#" id="logout">Log out</a></p>
+<small>Green: free. Red: booked. You can cancel your own.</small>
+<div id="seats"></div>
+<button id="book" disabled>Select a seat</button>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);let selected=null,latest=0;
+const say=t=>$('msg').textContent=t;
+const csrf=()=>({'X-XSRF-TOKEN':decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/)||[])[1]||'')});
+async function load(){
+  const run=++latest;
+  const res=await fetch('/bookings?tripId='+$('trip').value);
+  if(res.redirected)return location.reload();
+  if(!res.ok)return say('Could not load seats');
+  const list=await res.json();if(run!==latest)return;
+  const taken=new Map(list.map(b=>[b.seatNo,b]));
+  if(taken.has(selected))selected=null;
+  $('seats').replaceChildren();
+  for(let n=1;n<=40;n++){
+    const s=document.createElement('button'),b=taken.get(n);
+    s.textContent=n;s.className=b?'booked':n===selected?'sel':'';
+    if(b)s.title=b.passenger?'Booked by '+b.passenger:'Booked';
+    s.onclick=async()=>{
+      if(!b){selected=n;say('');return load();}
+      if(!b.id)return say('Seat already booked');
+      if(!confirm('Cancel seat '+n+' booked by '+b.passenger+'?'))return;
+      const r=await fetch('/bookings/'+b.id,{method:'DELETE',headers:csrf()});
+      say(r.ok?'Booking cancelled':'Could not cancel');load();
+    };
+    $('seats').append(s);
+    if(n%4===2)$('seats').append(document.createElement('span'));
+  }
+  $('book').disabled=!selected;
+  $('book').textContent=selected?'Book seat '+selected:'Select a seat';
+}
+$('trip').onchange=()=>{selected=null;say('');load();};
+$('book').onclick=async()=>{
+  $('book').disabled=true;
+  const r=await fetch('/bookings',{method:'POST',headers:{'Content-Type':'application/json',...csrf()},body:JSON.stringify({tripId:+$('trip').value,seatNo:selected})});
+  say(r.ok?'Seat '+selected+' booked!':r.status===409?'Seat already booked':'Booking failed');
+  selected=null;load();
+};
+$('logout').onclick=async e=>{e.preventDefault();await fetch('/logout',{method:'POST',headers:csrf()});location.href='/login?logout';};
+fetch('/bookings/me').then(r=>r.text()).then(n=>$('who').textContent=n);
+load();
+</script></body></html>
